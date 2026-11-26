@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Data & Artifacts
+data/*
+!data/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+
+# Airflow & Jupyter
+logs/
+airflow.cfg
+airflow.db
+.ipynb_checkpoints/
+
+# Test & Cache
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
