@@ -22,7 +22,6 @@ def backfill(start_date: str, end_date: str) -> None:
 
         current = chunk_end + pd.Timedelta(days=1)
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Backfill historical weather and air quality data.")
     parser.add_argument("--start", required=True, help="Start date (YYYY-MM-DD)")
