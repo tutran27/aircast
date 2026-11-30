@@ -17,7 +17,7 @@ def evaluate(y_true, y_pred) -> pd.DataFrame:
         results.append({
             "target": target,
             "mae": mean_absolute_error(actual, pred),
-            "rmse": np.sqrt(mean_squared_error(actual, pred)),
+            "mse": mean_squared_error(actual, pred),
             "r2": r2_score(actual, pred),
         })
 

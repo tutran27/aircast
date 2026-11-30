@@ -7,7 +7,7 @@ def save_df(df):
     DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     if DATA_PATH.exists():
-        old_df = pd.read_csv(DATA_PATH)
+        old_df = pd.read_csv(DATA_PATH, parse_dates=['time'])
         df = pd.concat([old_df, df], ignore_index=True)
     
     df = df.drop_duplicates(subset=['time', 'city'], keep='last').sort_values(["time", "city"])

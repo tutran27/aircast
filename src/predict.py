@@ -6,18 +6,20 @@ from src.config import MODEL_PATH
 from src.features import add_all_features
 from src.storage import load_df as load_data
 
+import mlflow 
 
 def predict(city: str) -> dict:
     bundle = joblib.load(MODEL_PATH)
-
+    model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
+    feature_names = model.metadata.get_input_schema().input_names()
     df = load_data()
     df = df[df["city"] == city]
 
     features = add_all_features(df)
     latest = features.sort_values("time").tail(1)
 
-    X = latest[bundle["features"]]
-    predictions = np.maximum(bundle["model"].predict(X)[0], 0)
+    X = latest[feature_names]
+    predictions = np.maximum(model.predict(X)[0], 0)
     forecast_time = latest["time"].iloc[0] + pd.Timedelta(hours=bundle["horizon"])
 
     return {

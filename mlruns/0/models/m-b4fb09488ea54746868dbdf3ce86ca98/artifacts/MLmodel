@@ -1,0 +1,23 @@
+artifact_path: /home/tutran27/workspace/aircast/mlruns/0/models/m-b4fb09488ea54746868dbdf3ce86ca98/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.12.14
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.9.1
+    skops_trusted_types: null
+mlflow_version: 3.17.2
+model_id: m-b4fb09488ea54746868dbdf3ce86ca98
+model_size_bytes: 3881
+model_uuid: m-b4fb09488ea54746868dbdf3ce86ca98
+prompts: null
+run_id: 0982a1e1eff6442f98a9e50e6322fce1
+utc_time_created: '2026-11-29 06:27:43.709234'

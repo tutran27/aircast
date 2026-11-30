@@ -34,3 +34,6 @@ AIR_FEATURES = TARGETS + ["us_aqi"]
 LAGS = [1, 3, 6, 12, 24, 48, 72]
 ROLLING_WINDOWS = [6, 12, 24, 72]
 HORIZON = 24
+
+TRACKING_URI = "http://127.0.0.1:5000"
+EXP_NAME = "aircast"
