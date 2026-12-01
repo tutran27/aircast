@@ -3,12 +3,15 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
-from xgboost import XGBRegressor
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.multioutput import MultiOutputRegressor
 
-from src.config import ARTIFACT_DIR, HORIZON, MODEL_PATH, TARGETS, TRACKING_URI, EXP_NAME
+from lightgbm import LGBMRegressor
+from xgboost import XGBRegressor
+
+from src.config import ARTIFACT_DIR, HORIZON, MODEL_PATH, TARGETS, TRACKING_URI, EXP_NAME, TABULAR_MODELS, DL_MODELS
 from src.evaluate import evaluate
 from src.features import add_all_features, split_xy
 from src.storage import load_df 
@@ -17,6 +20,10 @@ import mlflow
 import mlflow.sklearn
 from mlflow import MlflowClient
 
+from src.config import SEQUENCE_WINDOW, TARGETS
+from sklearn.preprocessing import StandardScaler
+
+from models.lstm import LSTMModel, SequenceDataset
 
 def temporal_split(df):
     timestamps = sorted(df["time"].unique())
@@ -33,6 +40,16 @@ def temporal_split(df):
 
     return train, val, test
 
+
+def ml_logs_metrics(metrics, training_time=None):
+    mlflow.log_metrics(
+        {
+            "mae": metrics["mae"].mean(),
+            "mse": metrics["mse"].mean(),
+            "r2": metrics["r2"].mean(),
+            "training_time": training_time,
+        }
+    )
 
 def train():
     
@@ -71,8 +88,19 @@ def train():
             min_child_weight=3,
             n_jobs=2,
             random_state=42,
-        ))
-    }
+        )),
+        "lightgbm": MultiOutputRegressor(
+                    LGBMRegressor(
+                        n_estimators=200,
+                        learning_rate=0.05,
+                        max_depth=16,
+                        num_leaves=15,
+                        min_child_samples=20,
+                        n_jobs=3,
+                        random_state=42,
+                    )
+                )
+                    }
 
     best_model = None
     best_name = None
@@ -81,25 +109,25 @@ def train():
 
     for name, estimator in models.items():
         with mlflow.start_run(run_name=f"{name}_training") as run:
-            # Training
-            start = time.perf_counter()
-            estimator.fit(X_train, Y_train)
-            training_time = time.perf_counter() - start
-            
+            if name in TABULAR_MODELS:
+                # Training
+                start = time.perf_counter()
+                estimator.fit(X_train, Y_train)
+                training_time = time.perf_counter() - start
+            else:
+                # Deep Learning
+                train_dataset = SequenceDataset(X_train, Y_train, SEQUENCE_WINDOW, device)
+                val_dataset = SequenceDataset(X_val, Y_val, SEQUENCE_WINDOW, device)
+                test_dataset = SequenceDataset(X_test, Y_test, SEQUENCE_WINDOW, device)
+
+                
             # Evaluation on Validation Set
             predictions = np.maximum(estimator.predict(X_val), 0)
             metrics = evaluate(Y_val, predictions)
             val_score = metrics["mae"].mean()
 
             # Log metrics
-            mlflow.log_metrics(
-                {
-                    "mae": metrics["mae"].mean(),
-                    "mse": metrics["mse"].mean(),
-                    "r2": metrics["r2"].mean(),
-                    "training_time": training_time,
-                }
-            )
+            ml_logs_metrics(metrics, training_time)
             # Log model
             model_info = mlflow.sklearn.log_model(
                             sk_model=estimator,
@@ -110,7 +138,10 @@ def train():
                                 "sklearn.tree._tree.Tree",
                                 "xgboost.core.Booster",
                                 "xgboost.sklearn.XGBRegressor",
-                            ],    
+                                "collections.OrderedDict",
+                                "lightgbm.basic.Booster",
+                                "lightgbm.sklearn.LGBMRegressor",
+                            ],   
                         )
 
             print(f"\nModel: {name} (Training time: {training_time:.2f}s, Val MAE: {val_score:.3f})")
@@ -136,7 +167,7 @@ def train():
                                 value=best_name)
     client.set_model_version_tag(name="AirQualityForecaster", 
                                 version=best_model_info.version, 
-                                key="best_score", 
+                                key="best_MAE_score", 
                                 value=str(round(best_score, 3)))
     client.set_registered_model_alias(name="AirQualityForecaster", 
                                 alias="candidate", 
@@ -145,10 +176,10 @@ def train():
     try:
         current_prod_model_info = client.get_model_version_by_alias("AirQualityForecaster", "production")
         current_prod_model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
-        prod_predict = np.maximum(current_prod_model.predict(X_val), 0)
-        prod_metrics = evaluate(Y_val, prod_predict)
+        prod_predict = np.maximum(current_prod_model.predict(X_test), 0)
+        prod_metrics = evaluate(Y_test, prod_predict)
 
-        if prod_metrics["mae"].mean() > best_score:
+        if prod_metrics["mae"].mean() < test_metrics["mae"].mean():
             client.set_registered_model_alias(name="AirQualityForecaster", 
                                                 alias="production", 
                                                 version=best_model_info.version)
@@ -157,7 +188,7 @@ def train():
                                                 version=current_prod_model_info.version)
 
         else:
-            print(f"--> Candidate (MAE: {best_score:.3f}) kém hơn Prod hiện tại (MAE: {prod_metrics['mae'].mean():.3f}). Giữ nguyên @production cũ.")
+            print(f"--> Candidate ({best_name}) (Test MAE: {test_metrics['mae'].mean():.3f}) kém hơn Prod hiện tại ({current_prod_model_info.model_name}) (Test MAE: {prod_metrics['mae'].mean():.3f}). Giữ nguyên @production cũ.")
     except Exception:
         client.set_registered_model_alias(name="AirQualityForecaster", 
                                 alias="production", 

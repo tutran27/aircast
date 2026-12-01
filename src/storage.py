@@ -15,9 +15,12 @@ def save_df(df):
     df.to_csv(DATA_PATH, index=False)
     return len(df)
  
-def load_df():
-    print(f"[INFO] Loading data from {DATA_PATH}")
-    return pd.read_csv(DATA_PATH, parse_dates=['time'])
+def load_df(path: str = DATA_PATH):
+    print(f"[INFO] Loading data from {path}")
+    df = pd.read_csv(path, parse_dates=['time'])
+    df = df.sort_values(["time", "city"])
+    print(f"[INFO] Loaded {len(df)} rows from {path}")
+    return df
 
 if __name__ == "__main__":
     from src.ingestion import fetch_all

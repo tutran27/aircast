@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 
+
 from src.config import ROLLING_WINDOWS, LAGS, HORIZON, TARGETS
 
 def process_data(df):
@@ -46,6 +47,35 @@ def add_all_features(df):
     df = add_target(df)
     df=df.dropna()
     return df
+
+def prepare_sequence_df(df):
+    df = process_data(df)
+    df = add_target(df)
+    return df
+
+def create_sequences(df, window_size=24, x_scaler=None, y_scaler=None):
+    X = []
+    y = []
+    expected_span = pd.Timedelta(hours=window_size - 1) 
+    for _, group in df.groupby('city'):
+        times = group['time'].to_numpy()
+
+        X_df, y_df = split_xy(group)
+     
+        X_df = (x_scaler.transform(X_df) if x_scaler is not None else X_df.to_numpy()).astype(np.float32)
+        y_df = (y_scaler.transform(y_df) if y_scaler is not None else y_df.to_numpy()).astype(np.float32)
+        for i in range(window_size, len(group)+1):
+            if pd.Timestamp(times[i-1]) - pd.Timestamp(times[i - window_size]) != expected_span:
+                continue
+            xi = X_df[i-window_size:i]
+            yi = y_df[i-1]
+            if np.isnan(xi).any() or np.isnan(yi).any():
+                continue
+            X.append(xi)
+            y.append(yi)
+            
+    return np.array(X, dtype=np.float32), np.array(y, dtype=np.float32)
+
 
 def split_xy(df):
     target_col = [f"target_{col}" for col in TARGETS]

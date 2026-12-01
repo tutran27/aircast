@@ -1,4 +1,5 @@
 from pathlib import Path
+import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
@@ -37,3 +38,13 @@ HORIZON = 24
 
 TRACKING_URI = "http://127.0.0.1:5000"
 EXP_NAME = "aircast"
+
+SEQUENCE_WINDOW = 24
+BATCH_SIZE = 32
+LEARNING_RATE = 0.001
+
+TABULAR_MODELS = ['ridge', 'random_forest', 'xgboost', 'lightgbm']
+DL_MODELS = ['lstm', 'rnn']
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+EPOCHS=100
