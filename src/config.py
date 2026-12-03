@@ -1,50 +1,78 @@
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
+
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
-ARTIFACT_DIR = ROOT / "artifacts"
-DATA_PATH = DATA_DIR / "air_quality.csv"
-MODEL_PATH = ARTIFACT_DIR / "baseline.joblib"
 
-CITIES = {
-    "da_nang": (16.0678, 108.2208),
-    # "ha_noi": (21.0285, 105.8542),
-    # "ho_chi_minh": (10.8231, 106.6297),
-}
+@dataclass
+class Settings:
+    ROOT: Path = field(default_factory=lambda: Path(__file__).resolve().parents[1])
+    DATA_DIR: Path = field(init=False)
+    ARTIFACT_DIR: Path = field(init=False)
+    DATA_PATH: Path = field(init=False)
+    MODEL_PATH: Path = field(init=False)
 
-WEATHER_FEATURES = [
-    "temperature_2m",
-    "relative_humidity_2m",
-    "surface_pressure",
-    "precipitation",
-    "wind_speed_10m",
-    "wind_direction_10m",
-]
+    CITIES: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {
+            "da_nang": (16.0678, 108.2208),
+            # "ha_noi": (21.0285, 105.8542),
+            # "ho_chi_minh": (10.8231, 106.6297),
+        }
+    )
 
-TARGETS = [
-    "pm2_5",
-    "pm10",
-    "carbon_monoxide",
-    "nitrogen_dioxide",
-    "sulphur_dioxide",
-    "ozone",
-]
-AIR_FEATURES = TARGETS + ["us_aqi"]
+    WEATHER_FEATURES: list[str] = field(
+        default_factory=lambda: [
+            "temperature_2m",
+            "relative_humidity_2m",
+            "surface_pressure",
+            "precipitation",
+            "wind_speed_10m",
+            "wind_direction_10m",
+        ]
+    )
 
-LAGS = [1, 3, 6, 12, 24, 48, 72]
-ROLLING_WINDOWS = [6, 12, 24, 72]
-HORIZON = 24
+    TARGETS: list[str] = field(
+        default_factory=lambda: [
+            "pm2_5",
+            "pm10",
+            "carbon_monoxide",
+            "nitrogen_dioxide",
+            "sulphur_dioxide",
+            "ozone",
+        ]
+    )
+    AIR_FEATURES: list[str] = field(init=False)
 
-TRACKING_URI = "http://127.0.0.1:5000"
-EXP_NAME = "aircast"
+    LAGS: list[int] = field(default_factory=lambda: [1, 3, 6, 12, 24, 48, 72])
+    ROLLING_WINDOWS: list[int] = field(default_factory=lambda: [6, 12, 24, 72])
+    HORIZON: int = 24
 
-SEQUENCE_WINDOW = 24
-BATCH_SIZE = 32
-LEARNING_RATE = 0.001
+    TRACKING_URI: str = field(
+        default_factory=lambda: os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
+    )
+    EXP_NAME: str = "aircast"
 
-TABULAR_MODELS = ['ridge', 'random_forest', 'xgboost', 'lightgbm']
-DL_MODELS = ['lstm', 'rnn']
+    SEQUENCE_WINDOW: int = 24
+    BATCH_SIZE: int = 32
+    LEARNING_RATE: float = 0.001
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-EPOCHS=100
+    TABULAR_MODELS: list[str] = field(
+        default_factory=lambda: ["ridge", "random_forest", "xgboost", "lightgbm"]
+    )
+    DL_MODELS: list[str] = field(default_factory=lambda: ["lstm", "rnn"])
+
+    device: torch.device = field(
+        default_factory=lambda: torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    )
+    EPOCHS: int = 100
+
+    def __post_init__(self) -> None:
+        self.DATA_DIR = self.ROOT / "data"
+        self.ARTIFACT_DIR = self.ROOT / "artifacts"
+        self.DATA_PATH = self.DATA_DIR / "air_quality.csv"
+        self.MODEL_PATH = self.ARTIFACT_DIR / "baseline.joblib"
+        self.AIR_FEATURES = self.TARGETS + ["us_aqi"]
+
+
+settings = Settings()

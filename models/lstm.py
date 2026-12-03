@@ -6,7 +6,7 @@ from torch import nn
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
 
-from src.config import device, SEQUENCE_WINDOW, LEARNING_RATE, EPOCHS
+from src.config import settings
 
 class SequenceDataset(Dataset):
     def __init__(self, X, y):
@@ -35,7 +35,7 @@ class LSTMModel(nn.Module):
         out = self.fc(self.dropout(out[:, -1, :]))
         return out
 
-def fit(model, train_loader, val_loader, y_scaler=None, lr=LEARNING_RATE, epochs=EPOCHS, device=device, patience=20):
+def fit(model, train_loader, val_loader, y_scaler=None, lr=settings.LEARNING_RATE, epochs=settings.EPOCHS, device=settings.device, patience=20):
     model.to(device)
     loss_fn = nn.MSELoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
@@ -80,7 +80,7 @@ def fit(model, train_loader, val_loader, y_scaler=None, lr=LEARNING_RATE, epochs
 
 from src.evaluate import evaluate
 
-def lstm_evaluate(model, data_loader, loss_fn, y_scaler=None, device=device):
+def lstm_evaluate(model, data_loader, loss_fn, y_scaler=None, device=settings.device):
     model.eval()
     preds, trues = [], []
     with torch.no_grad():
@@ -104,7 +104,7 @@ def lstm_evaluate(model, data_loader, loss_fn, y_scaler=None, device=device):
     return evaluate(y_true, y_pred), val_loss
 
 
-def lstm_predict(model, test_loader, device=device):
+def lstm_predict(model, test_loader, device=settings.device):
     model.eval()
     predictions = []
     with torch.no_grad():
@@ -117,13 +117,12 @@ def lstm_predict(model, test_loader, device=device):
 
 if __name__ == "__main__":
     import pandas as pd
-    from src.config import DATA_PATH
     from src.features import prepare_sequence_df, create_sequences, split_xy
     from src.storage import load_df
     
     from src.train import temporal_split
     # print(model)
-    df = load_df(DATA_PATH)
+    df = load_df(settings.DATA_PATH)
     df = prepare_sequence_df(df)
     train, val, test = temporal_split(df)
     X_train_raw, y_train_raw = split_xy(train)
@@ -141,4 +140,4 @@ if __name__ == "__main__":
     test_loader = DataLoader(SequenceDataset(X_test, y_test), batch_size=64, shuffle=False)
 
     model = LSTMModel(X_train.shape[-1], 32, 2, y_train.shape[-1])
-    model, metrics = fit(model, train_loader, val_loader, y_scaler=y_scaler, lr=LEARNING_RATE, epochs=EPOCHS, device=device, patience=7)
+    model, metrics = fit(model, train_loader, val_loader, y_scaler=y_scaler, lr=settings.LEARNING_RATE, epochs=settings.EPOCHS, device=settings.device, patience=7)

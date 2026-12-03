@@ -7,13 +7,13 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: aircast
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-aircast}
     networks:
       - aircast
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d aircast"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-aircast}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -30,7 +30,7 @@ services:
       - --port
       - "5000"
       - --backend-store-uri
-      - "postgresql+psycopg2://postgres:postgres@postgres:5432/aircast"
+      - "postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-aircast}"
       - --artifacts-destination
       - /opt/mlflow/ml-artifacts
     ports:
@@ -42,6 +42,57 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  airflow:
+    build:
+      context: .
+      dockerfile: ./Dockerfile.airflow
+    container_name: airflow
+    command:
+      - bash
+      - -c
+      - |
+        python -c "
+        import os, psycopg2
+        user = os.getenv('POSTGRES_USER', 'postgres')
+        password = os.getenv('POSTGRES_PASSWORD', 'postgres')
+        airflow_db = os.getenv('AIRFLOW_DB', 'airflow')
+        conn = psycopg2.connect(dbname='postgres', user=user, password=password, host='postgres', port=5432)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute('SELECT 1 FROM pg_database WHERE datname = %s', (airflow_db,))
+        if not cur.fetchone():
+            cur.execute(f'CREATE DATABASE {airflow_db}')
+        cur.close()
+        conn.close()
+        "
+        exec airflow standalone
+    user: "${AIRFLOW_UID:-50000}:0"
+    ports:
+      - "8080:8080"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      AIRFLOW_DB: ${AIRFLOW_DB:-airflow}
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${AIRFLOW_DB:-airflow}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      PYTHONPATH: /opt/airflow
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/airflow/src
+      - ./models:/opt/airflow/models
+      - ./data:/opt/airflow/data
+      - ./artifacts:/opt/airflow/artifacts
+    networks:
+      - aircast
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+
 volumes:
   postgres:
   mlflow:

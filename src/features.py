@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 
 
-from src.config import ROLLING_WINDOWS, LAGS, HORIZON, TARGETS
+from src.config import settings
 
 def process_data(df):
     frames = []
@@ -20,7 +20,7 @@ def add_rolling_features(df):
     frames = []
     for city, group in df.groupby("city"):
         group = group.copy()
-        for window in ROLLING_WINDOWS:
+        for window in settings.ROLLING_WINDOWS:
             col_name = f"rolling_mean_{window}"
             group[col_name] = group["pm2_5"].shift(1).rolling(window).mean()
         frames.append(group)
@@ -28,16 +28,16 @@ def add_rolling_features(df):
 
 def add_lags(df):
     df_out = df.copy()
-    for l in LAGS:
+    for l in settings.LAGS:
         col_name = f'lag_{l}'
         df_out[col_name] = df_out.groupby("city")["pm2_5"].shift(l)
     return df_out
 
 def add_target(df):
     df_out = df.copy()
-    for target in TARGETS:
+    for target in settings.TARGETS:
         name_col = f"target_{target}"
-        df_out[name_col] = df_out.groupby("city")[target].shift(-HORIZON)
+        df_out[name_col] = df_out.groupby("city")[target].shift(-settings.HORIZON)
     return df_out
 
 def add_all_features(df):
@@ -78,7 +78,7 @@ def create_sequences(df, window_size=24, x_scaler=None, y_scaler=None):
 
 
 def split_xy(df):
-    target_col = [f"target_{col}" for col in TARGETS]
+    target_col = [f"target_{col}" for col in settings.TARGETS]
     X = df.drop(columns=["time", "city"]+target_col)
     y = df[target_col]
     return X,y

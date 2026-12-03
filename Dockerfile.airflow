@@ -1,0 +1,23 @@
+FROM apache/airflow:2.10.4-python3.11
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+USER airflow
+
+RUN pip install --no-cache-dir \
+    torch --index-url https://download.pytorch.org/whl/cpu
+
+RUN pip install --no-cache-dir \
+    pandas \
+    numpy \
+    requests \
+    joblib \
+    scikit-learn \
+    xgboost \
+    lightgbm \
+    mlflow
+
+ENV PYTHONPATH=/opt/airflow

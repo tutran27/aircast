@@ -18,21 +18,7 @@ import mlflow.pytorch
 import mlflow.sklearn
 from mlflow import MlflowClient
 
-from src.config import (
-    ARTIFACT_DIR,
-    BATCH_SIZE,
-    DL_MODELS,
-    EPOCHS,
-    EXP_NAME,
-    HORIZON,
-    LEARNING_RATE,
-    MODEL_PATH,
-    SEQUENCE_WINDOW,
-    TABULAR_MODELS,
-    TARGETS,
-    TRACKING_URI,
-    device,
-)
+from src.config import settings
 from src.evaluate import evaluate
 from src.features import add_all_features, create_sequences, prepare_sequence_df, split_xy
 from src.storage import load_df
@@ -55,7 +41,7 @@ def temporal_split(df):
     val_start = pd.Timestamp(timestamps[int(n * 0.7)])
     test_start = pd.Timestamp(timestamps[int(n * 0.85)])
 
-    label_time = df["time"] + pd.Timedelta(hours=HORIZON)
+    label_time = df["time"] + pd.Timedelta(hours=settings.HORIZON)
 
     train = df[label_time < val_start]
     val = df[(df["time"] >= val_start) & (label_time < test_start)]
@@ -94,7 +80,7 @@ def prepare_tabular_data(raw_df):
     }
 
 
-def prepare_sequence_data(raw_df, window_size=SEQUENCE_WINDOW, batch_size=BATCH_SIZE):
+def prepare_sequence_data(raw_df, window_size=settings.SEQUENCE_WINDOW, batch_size=settings.BATCH_SIZE):
     df = prepare_sequence_df(raw_df)
     train_df, val_df, test_df = temporal_split(df)
 
@@ -154,14 +140,14 @@ def build_tabular_models():
             )
         ),
     }
-    return {name: model for name, model in candidates.items() if name in TABULAR_MODELS}
+    return {name: model for name, model in candidates.items() if name in settings.TABULAR_MODELS}
 
 
 def build_dl_models(dl_df):
     candidates = {
         "lstm": LSTMModel(dl_df["input_dim"], 32, 2, dl_df["output_dim"]),
     }
-    return {name: model for name, model in candidates.items() if name in DL_MODELS}
+    return {name: model for name, model in candidates.items() if name in settings.DL_MODELS}
 
 
 def _finalize_run(name, metrics, training_time):
@@ -211,9 +197,9 @@ def run_dl_model(name, model, dl_df):
             dl_df["train_loader"],
             dl_df["val_loader"],
             y_scaler=dl_df["y_scaler"],
-            lr=LEARNING_RATE,
-            epochs=EPOCHS,
-            device=device,
+            lr=settings.LEARNING_RATE,
+            epochs=settings.EPOCHS,
+            device=settings.device,
             patience=7,
         )
         training_time = time.perf_counter() - start
@@ -227,7 +213,7 @@ def run_dl_model(name, model, dl_df):
         )
 
     test_metrics, _ = lstm_evaluate(
-        model, dl_df["test_loader"], nn.MSELoss(), y_scaler=dl_df["y_scaler"], device=device
+        model, dl_df["test_loader"], nn.MSELoss(), y_scaler=dl_df["y_scaler"], device=settings.device
     )
     return {
         "name": name,
@@ -240,7 +226,7 @@ def run_dl_model(name, model, dl_df):
         "extra": {
             "x_scaler": dl_df["x_scaler"],
             "y_scaler": dl_df["y_scaler"],
-            "window_size": SEQUENCE_WINDOW,
+            "window_size": settings.SEQUENCE_WINDOW,
         },
     }
 
@@ -286,28 +272,28 @@ def register_and_promote(client, best, tab_df, dl_df):
 
 
 def save_artifacts(best):
-    ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
+    settings.ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     bundle = {
         "model": best["model"],
         "model_name": best["name"],
         "model_type": best["type"],
         "features": best["features"],
-        "targets": TARGETS,
-        "horizon": HORIZON,
+        "targets": settings.TARGETS,
+        "horizon": settings.HORIZON,
         **best["extra"],
     }
-    joblib.dump(bundle, MODEL_PATH)
-    best["test_metrics"].to_csv(ARTIFACT_DIR / "test_metrics.csv", index=False)
+    joblib.dump(bundle, settings.MODEL_PATH)
+    best["test_metrics"].to_csv(settings.ARTIFACT_DIR / "test_metrics.csv", index=False)
 
 
 def train():
-    mlflow.set_tracking_uri(TRACKING_URI)
-    mlflow.set_experiment(EXP_NAME)
+    mlflow.set_tracking_uri(settings.TRACKING_URI)
+    mlflow.set_experiment(settings.EXP_NAME)
     client = MlflowClient()
 
     raw_df = load_df()
-    tab_df = prepare_tabular_data(raw_df) if TABULAR_MODELS else None
-    dl_df = prepare_sequence_data(raw_df) if DL_MODELS else None
+    tab_df = prepare_tabular_data(raw_df) if settings.TABULAR_MODELS else None
+    dl_df = prepare_sequence_data(raw_df) if settings.DL_MODELS else None
 
     results = []
     if tab_df is not None:

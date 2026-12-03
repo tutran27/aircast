@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from src.config import TARGETS
+from src.config import settings
 
 
 def evaluate(y_true, y_pred) -> pd.DataFrame:
@@ -10,7 +10,7 @@ def evaluate(y_true, y_pred) -> pd.DataFrame:
     y_pred = np.asarray(y_pred)
     results = []
 
-    for i, target in enumerate(TARGETS):
+    for i, target in enumerate(settings.TARGETS):
         actual = y_true[:, i]
         pred = y_pred[:, i]
 

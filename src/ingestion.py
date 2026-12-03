@@ -2,7 +2,7 @@ import __main__
 import pandas as pd
 import requests
 
-from src.config import AIR_FEATURES, CITIES, WEATHER_FEATURES
+from src.config import settings
 
 WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -29,9 +29,9 @@ def fetch_data(url, lat, lon, start_date, end_date, features):
 
 
 def fetch_city(city, start_date, end_date):
-    lat, lon = CITIES[city]
-    weather = fetch_data(WEATHER_URL, lat, lon, start_date, end_date, WEATHER_FEATURES)
-    air = fetch_data(AIR_URL, lat, lon, start_date, end_date, AIR_FEATURES)
+    lat, lon = settings.CITIES[city]
+    weather = fetch_data(WEATHER_URL, lat, lon, start_date, end_date, settings.WEATHER_FEATURES)
+    air = fetch_data(AIR_URL, lat, lon, start_date, end_date, settings.AIR_FEATURES)
 
     df = weather.merge(air, on="time", how="inner", validate="one_to_one")
     df["city"] = city
@@ -40,7 +40,7 @@ def fetch_city(city, start_date, end_date):
 
 def fetch_all(start_date, end_date):
     frames = []
-    for city in CITIES:
+    for city in settings.CITIES:
         frames.append(fetch_city(city, start_date, end_date))
     return pd.concat(frames, ignore_index=True)
 

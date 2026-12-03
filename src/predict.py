@@ -2,14 +2,16 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from src.config import MODEL_PATH
+from src.config import settings
 from src.features import add_all_features
 from src.storage import load_df as load_data
 
 import mlflow 
 
 def predict(city: str) -> dict:
-    bundle = joblib.load(MODEL_PATH)
+    mlflow.set_tracking_uri("http://localhost:5000")
+
+    bundle = joblib.load(settings.MODEL_PATH)
     model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
     feature_names = model.metadata.get_input_schema().input_names()
     df = load_data()
