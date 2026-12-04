@@ -4,6 +4,14 @@ Hệ thống thu thập dữ liệu thời tiết & chất lượng không khí,
 
 ---
 
+## 📖 Tổng quan dự án
+
+* **Bài toán & Dữ liệu:** Thu thập dữ liệu thời tiết và chất lượng không khí theo từng giờ từ Open-Meteo để dự báo đồng thời nồng độ 6 chất ô nhiễm (PM2.5, PM10, CO, NO2, SO2, Ozone) cho 24 giờ tới.
+* **Cập nhật dữ liệu hằng ngày:** Sau khi nạp lịch sử ban đầu, hệ thống tự động tải dữ liệu 4 ngày gần nhất mỗi ngày và gộp vào dữ liệu có sẵn trên máy (giữ bản ghi mới nhất khi trùng thời gian), giúp bù các giờ trễ từ nguồn dữ liệu mà không bị trùng lặp.
+* **Huấn luyện & MLOps:** Hằng tuần, hệ thống tự động huấn luyện nhiều mô hình (từ mô hình tuyến tính, cây quyết định đến mạng sâu LSTM), chọn ứng viên tốt nhất để so sánh với mô hình đang chạy thực tế; chỉ thăng hạng khi chất lượng cải thiện và luôn giữ lại bản cũ để dự phòng. Các tác vụ xử lý đều chạy trong container riêng, tách biệt khỏi bộ điều phối.
+
+---
+
 ## 📌 Cấu trúc dự án
 
 ```text
@@ -117,7 +125,9 @@ python -m src.predict
 
 ## 🔄 Quy trình Airflow DAGs & MLflow Registry
 
-* **`aircast_ingestion` (`@daily`)**: Gọi `python -m src.ingestion <ds-3days> <ds>` trong `aircast-model:latest`, cập nhật tăng dần vào `data/air_quality.csv`.
+* **`aircast_ingestion` (`@daily`)**:
+  * Chạy `python -m src.ingestion <ds-3days> <ds>` bên trong container `aircast-model:latest` (mount trực tiếp `data/` từ máy host).
+  * Tự động tải 4 ngày gần nhất, nối vào dữ liệu lịch sử đang có trong `data/air_quality.csv`, khử trùng lặp (`keep="last"`) để cập nhật dữ liệu mới mà không làm phình hay trùng lặp file local.
 * **`aircast_training` (`@weekly`)**:
   1. `check_data`: Kiểm tra dữ liệu có tối thiểu 200 dòng.
   2. `run_training`: Chạy `python -m src.train`, huấn luyện các mô hình Tabular (`ridge`, `random_forest`, `xgboost`, `lightgbm`) và Deep Learning (`lstm`), chọn mô hình tốt nhất theo Val MAE, đăng ký vào `AirQualityForecaster` với alias `@candidate`, so găng trên tập test với `@production` hiện tại và tự động chuyển bản cũ sang `@previous` nếu bản mới tốt hơn.
