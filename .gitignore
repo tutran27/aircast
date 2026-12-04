@@ -19,7 +19,14 @@ artifacts/*
 logs/
 airflow.cfg
 airflow.db
+simple_auth_manager_passwords.json.generated
+standalone_admin_password.txt
 .ipynb_checkpoints/
+
+# MLflow local
+mlruns/
+mlartifacts/
+mlflow.db
 
 # Test & Cache
 .pytest_cache/

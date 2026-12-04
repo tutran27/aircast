@@ -9,7 +9,7 @@ from src.storage import load_df as load_data
 import mlflow 
 
 def predict(city: str) -> dict:
-    mlflow.set_tracking_uri("http://localhost:5000")
+    mlflow.set_tracking_uri(settings.TRACKING_URI)
 
     bundle = joblib.load(settings.MODEL_PATH)
     model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
@@ -20,7 +20,7 @@ def predict(city: str) -> dict:
     features = add_all_features(df)
     latest = features.sort_values("time").tail(1)
 
-    X = latest[feature_names]
+    X = latest[feature_names].astype("float32")
     predictions = np.maximum(model.predict(X)[0], 0)
     forecast_time = latest["time"].iloc[0] + pd.Timedelta(hours=bundle["horizon"])
 

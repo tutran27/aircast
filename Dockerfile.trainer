@@ -1,0 +1,18 @@
+FROM python:3.11-slim
+
+WORKDIR /opt/trainer
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Cài torch bản CPU trước (bỏ --index-url nếu máy bạn train bằng GPU NVIDIA)
+RUN pip install --no-cache-dir \
+    torch --index-url https://download.pytorch.org/whl/cpu
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY src/ /opt/trainer/src/
+COPY models/ /opt/trainer/models/
+
+ENV PYTHONPATH=/opt/trainer

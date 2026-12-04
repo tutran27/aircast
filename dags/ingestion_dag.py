@@ -1,15 +1,9 @@
 from datetime import datetime, timedelta
-from pathlib import Path
-import sys
 
-from airflow.decorators import dag, task
+from airflow.sdk import dag
+from airflow.providers.docker.operators.docker import DockerOperator
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.ingestion import fetch_all
-from src.storage import load_df, save_df
+from docker_config import DOCKER_CONFIG
 
 
 @dag(
@@ -25,15 +19,11 @@ from src.storage import load_df, save_df
     tags=["aircast", "ingestion"],
 )
 def ingestion_dag():
-    @task
-    def ingest_and_save(logical_date=None) -> int:
-        end_date = logical_date.strftime("%Y-%m-%d")
-        start_date = (logical_date - timedelta(days=3)).strftime("%Y-%m-%d")
+    DockerOperator(
+        task_id="ingest_and_save",
+        command="python -m src.ingestion {{ macros.ds_add(ds, -3) }} {{ ds }}",
+        **DOCKER_CONFIG,
+    )
 
-        df = fetch_all(start_date, end_date)
-        if df.empty:
-            raise ValueError(f"No data fetched for {start_date} -> {end_date}")
-
-        return save_df(df)
 
 ingestion_dag()

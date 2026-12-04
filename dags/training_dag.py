@@ -1,18 +1,9 @@
 from datetime import datetime, timedelta
-from pathlib import Path
-import sys
 
-import mlflow
-from airflow.decorators import dag, task
+from airflow.sdk import dag
+from airflow.providers.docker.operators.docker import DockerOperator
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.config import settings
-from src.predict import predict
-from src.storage import load_df
-from src.train import train
+from docker_config import DOCKER_CONFIG
 
 
 @dag(
@@ -28,26 +19,25 @@ from src.train import train
     tags=["aircast", "training"],
 )
 def training_dag():
-    @task
-    def check_data() -> int:
-        df = load_df()
-        if len(df) < 200:
-            raise ValueError(f"Not enough data to train: {len(df)} rows")
-        return len(df)
+    check_data = DockerOperator(
+        task_id="check_data",
+        command="python -c 'from src.storage import load_df; assert len(load_df()) >= 200'",
+        **DOCKER_CONFIG,
+    )
 
-    @task
-    def run_training(_: int) -> None:
-        train()
+    run_training = DockerOperator(
+        task_id="run_training",
+        command="python -m src.train",
+        **DOCKER_CONFIG,
+    )
 
-    @task
-    def verify_prediction() -> None:
-        mlflow.set_tracking_uri(settings.TRACKING_URI)
-        for city in settings.CITIES:
-            result = predict(city)
-            print(f"[{city}] {result['forecast_time']} -> {result['predictions']}")
+    verify_prediction = DockerOperator(
+        task_id="verify_prediction",
+        command="python -m src.predict",
+        **DOCKER_CONFIG,
+    )
 
-    row_count = check_data()
-    run_training(row_count) >> verify_prediction()
+    check_data >> run_training >> verify_prediction
 
 
 training_dag()

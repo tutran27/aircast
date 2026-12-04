@@ -29,6 +29,8 @@ services:
       - "0.0.0.0"
       - --port
       - "5000"
+      - --allowed-hosts
+      - "mlflow:5000,mlflow,localhost:*,127.0.0.1:*"
       - --backend-store-uri
       - "postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-aircast}"
       - --artifacts-destination
@@ -43,17 +45,38 @@ services:
       postgres:
         condition: service_healthy
 
+  trainer:
+    build:
+      context: .
+      dockerfile: ./Dockerfile.trainer
+    image: aircast-model:latest
+    command: python -m src.train
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    volumes:
+      - ./data:/opt/trainer/data
+      - ./artifacts:/opt/trainer/artifacts
+    networks:
+      - aircast
+    depends_on:
+      mlflow:
+        condition: service_started
+    profiles:
+      - train
+
   airflow:
     build:
       context: .
       dockerfile: ./Dockerfile.airflow
     container_name: airflow
-    command:
+    entrypoint:
+      - /usr/bin/dumb-init
+      - --
       - bash
       - -c
       - |
         python -c "
-        import os, psycopg2
+        import json, os, psycopg2
         user = os.getenv('POSTGRES_USER', 'postgres')
         password = os.getenv('POSTGRES_PASSWORD', 'postgres')
         airflow_db = os.getenv('AIRFLOW_DB', 'airflow')
@@ -65,9 +88,15 @@ services:
             cur.execute(f'CREATE DATABASE {airflow_db}')
         cur.close()
         conn.close()
+        admin_user = os.getenv('AIRFLOW_ADMIN_USER', 'admin')
+        admin_password = os.getenv('AIRFLOW_ADMIN_PASSWORD', 'admin')
+        with open('/opt/airflow/simple_auth_manager_passwords.json.generated', 'w') as f:
+            json.dump({admin_user: admin_password}, f)
         "
-        exec airflow standalone
+        exec /entrypoint airflow standalone
     user: "${AIRFLOW_UID:-50000}:0"
+    group_add:
+      - "${DOCKER_GID:-116}"
     ports:
       - "8080:8080"
     environment:
@@ -78,13 +107,12 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${AIRFLOW_DB:-airflow}
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
-      PYTHONPATH: /opt/airflow
+      HOST_PROJECT_DIR: ${HOST_PROJECT_DIR:-${PWD}}
+      _AIRFLOW_DB_MIGRATE: "true"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_ADMIN_USER:-admin}:Admin
     volumes:
       - ./dags:/opt/airflow/dags
-      - ./src:/opt/airflow/src
-      - ./models:/opt/airflow/models
-      - ./data:/opt/airflow/data
-      - ./artifacts:/opt/airflow/artifacts
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - aircast
     depends_on:
@@ -99,3 +127,4 @@ volumes:
 
 networks:
   aircast:
+    name: aircast

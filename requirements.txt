@@ -4,4 +4,5 @@ numpy
 scikit-learn
 joblib
 mlflow
-apache-airflow
+lightgbm
+xgboost

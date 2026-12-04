@@ -1,6 +1,6 @@
 # AirCast - Air Quality Forecasting
 
-Hệ thống thu thập dữ liệu thời tiết và dự báo chất lượng không khí (Air Quality & Weather Forecasting) sử dụng Machine Learning cho chuỗi thời gian (Time-Series).
+Hệ thống thu thập dữ liệu thời tiết & chất lượng không khí, huấn luyện mô hình dự báo đa mục tiêu trước 24 giờ (`pm2_5`, `pm10`, `carbon_monoxide`, `nitrogen_dioxide`, `sulphur_dioxide`, `ozone`), quản lý thí nghiệm/phiên bản qua **MLflow** và điều phối tự động bằng **Apache Airflow (`DockerOperator`)**.
 
 ---
 
@@ -8,69 +8,130 @@ Hệ thống thu thập dữ liệu thời tiết và dự báo chất lượng 
 
 ```text
 aircast/
-├── data/                  # Thư mục chứa dữ liệu (air_quality.csv)
+├── dags/
+│   ├── docker_config.py   # Cấu hình DockerOperator dùng chung (image, network, mounts)
+│   ├── ingestion_dag.py   # DAG thu thập dữ liệu hằng ngày (@daily)
+│   └── training_dag.py    # DAG kiểm tra dữ liệu, train & verify predict (@weekly)
+├── data/                  # Dữ liệu CSV tích lũy (air_quality.csv)
+├── artifacts/             # Model bundle (baseline.joblib) & test_metrics.csv
+├── models/
+│   └── lstm.py            # Định nghĩa kiến trúc PyTorch LSTM, Dataset & hàm fit/evaluate
 ├── src/
-│   ├── config.py          # Cấu hình tham số (tọa độ, biến thời tiết, lags, rolling, horizon)
+│   ├── config.py          # Cấu hình Settings (tọa độ, targets, lags, rolling, MLflow, DL params)
 │   ├── ingestion.py       # Thu thập dữ liệu từ Open-Meteo API
-│   ├── storage.py         # Lưu trữ & nạp dữ liệu (xử lý deduplication, incremental append)
-│   ├── features.py        # Kỹ nghệ đặc trưng (Lags, Rolling windows, Sin/Cos time, Target)
-│   ├── train.py           # Huấn luyện mô hình (sắp tới)
-│   ├── evaluate.py        # Đánh giá mô hình (sắp tới)
-│   └── predict.py         # Dự báo (sắp tới)
-├── notebooks/             # Jupyter notebooks phục vụ phân tích EDA & thử nghiệm
-├── requirements.txt       # Danh sách các thư viện cần thiết
+│   ├── storage.py         # Lưu & nạp CSV (khử trùng lặp, sắp xếp theo time & city)
+│   ├── features.py        # Feature engineering (asfreq, interpolate, sin/cos time, lags, rolling, sequences)
+│   ├── evaluate.py        # Đánh giá đa mục tiêu (MAE, MSE, R2 theo từng chất)
+│   ├── train.py           # Train Tabular + LSTM, log MLflow, so găng & promote @production/@previous
+│   └── predict.py         # Tải model @production từ MLflow để dự báo cho các thành phố
+├── scripts/
+│   └── backfill.py        # Tải dữ liệu lịch sử theo từng chunk 30 ngày
+├── notebooks/             # Jupyter notebooks phục vụ EDA & thử nghiệm
+├── Dockerfile.airflow     # Image Apache Airflow 3.4.0 (tích hợp sẵn Docker & HTTP providers)
+├── Dockerfile.mlflow      # Image MLflow Tracking Server + psycopg2
+├── Dockerfile.trainer     # Image worker chạy ML/DL (PyTorch CPU, sklearn, xgboost, lightgbm, mlflow)
+├── docker-compose.yaml    # Stack Postgres, MLflow, Airflow và profile trainer
+├── .env.example           # Mẫu biến môi trường (Postgres, Airflow UID, Docker GID, MLflow URI)
+├── requirements.txt       # Thư viện cho môi trường trainer / local ML
 └── README.md
 ```
 
 ---
 
-## 🚀 Hướng dẫn cài đặt & Cách chạy
+## 🐳 Kiến trúc Docker & Services
 
-### 1. Cài đặt môi trường
+* **`postgres`**: Lưu metadata cho MLflow (`aircast`) và Airflow (`airflow`).
+* **`mlflow`**: Tracking Server & Model Registry tại `http://localhost:5000`.
+* **`airflow`**: Apache Airflow 3.4.0 tại `http://localhost:8080`, giao tiếp với Docker daemon qua `/var/run/docker.sock` để chạy tác vụ trong container riêng (`DockerOperator`).
+* **`trainer`** (`profiles: [train]`): Đóng gói thành image `aircast-model:latest`, dùng làm runtime chung cho cả Airflow `DockerOperator` lẫn chạy thủ công.
 
-Khởi tạo và kích hoạt môi trường ảo (virtual environment), sau đó cài đặt các gói phụ thuộc:
+---
+
+## 🚀 Hướng dẫn chạy bằng Docker (Khuyên dùng)
+
+### 1. Tạo file `.env`
+Sao chép từ `.env.example` và cập nhật `AIRFLOW_UID`, `DOCKER_GID`, `HOST_PROJECT_DIR` cùng tài khoản đăng nhập Airflow UI (`AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`):
 
 ```bash
-# Tạo môi trường ảo
-python3 -m venv .venv
+cp .env.example .env
+id -u                              # Điền vào AIRFLOW_UID
+stat -c '%g' /var/run/docker.sock  # Điền vào DOCKER_GID (mặc định 116)
+pwd                                # Điền vào HOST_PROJECT_DIR
+```
 
-# Kích hoạt môi trường ảo
-# Trên Linux/macOS:
-source .venv/bin/activate
-# Trên Windows:
-# .venv\Scripts\activate
+### 2. Build & khởi động hệ thống
+```bash
+# 1. Build image worker cho trainer & Airflow DockerOperator
+docker compose build trainer
 
-# Cài đặt thư viện
-pip install -r requirements.txt
+# 2. Build Airflow/MLflow và bật stack nền (postgres, mlflow, airflow)
+docker compose up -d --build
+```
+
+Sau khi khởi động:
+* **MLflow UI:** `http://localhost:5000`
+* **Airflow UI:** `http://localhost:8080` (đăng nhập bằng `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`, mặc định `admin` / `admin`)
+
+### 3. Chạy thủ công container `trainer` (tùy chọn)
+```bash
+# Chạy full pipeline train kết nối MLflow trong Docker
+docker compose run --rm trainer
+
+# Chạy riêng PyTorch LSTM
+docker compose run --rm trainer python -m models.lstm
+
+# Chạy dự báo từ model @production trên MLflow
+docker compose run --rm trainer python -m src.predict
+
+# Test train độc lập không cần bật MLflow Server
+docker compose run --rm --no-deps -e MLFLOW_TRACKING_URI=sqlite:////tmp/mlflow.db trainer
 ```
 
 ---
 
-### 2. Cách chạy từng bước
+## 💻 Hướng dẫn chạy Local (không dùng Docker)
 
-#### Bước 1: Thu thập dữ liệu thời tiết & chất lượng không khí (Data Ingestion)
-Thu thập dữ liệu thô từ Open-Meteo API và kiểm tra mẫu dữ liệu:
+### 1. Cài đặt môi trường ảo
 ```bash
-python3 -m src.ingestion
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-#### Bước 2: Lưu và nạp dữ liệu tích lũy (Storage)
-Chạy script lưu dữ liệu vào `data/air_quality.csv` (tự động khử trùng lặp và sắp xếp theo chuỗi thời gian):
+### 2. Chạy từng bước
 ```bash
-python3 -m src.storage
+# Thu thập dữ liệu lịch sử vào data/air_quality.csv (bắt buộc truyền --start và --end)
+python -m scripts.backfill --start 2026-01-01 --end 2026-11-27
+
+# Hoặc thu thập theo khoảng ngày cụ thể
+python -m src.ingestion 2026-01-01 2026-11-27
+
+# Huấn luyện mô hình (cần MLflow đang chạy tại http://127.0.0.1:5000 hoặc đặt MLFLOW_TRACKING_URI)
+python -m src.train
+
+# Chạy dự báo
+python -m src.predict
 ```
 
-#### Bước 3: Tạo đặc trưng (Feature Engineering)
-Xử lý dữ liệu liên tục theo giờ (`asfreq`), nội suy, mã hóa chu kỳ Sin/Cos cho thời gian, tạo đặc trưng trễ (`LAGS`), cửa sổ trượt (`ROLLING`) và nhãn dự báo (`HORIZON = 24h`):
-```bash
-python3 -m src.features
-```
+---
+
+## 🔄 Quy trình Airflow DAGs & MLflow Registry
+
+* **`aircast_ingestion` (`@daily`)**: Gọi `python -m src.ingestion <ds-3days> <ds>` trong `aircast-model:latest`, cập nhật tăng dần vào `data/air_quality.csv`.
+* **`aircast_training` (`@weekly`)**:
+  1. `check_data`: Kiểm tra dữ liệu có tối thiểu 200 dòng.
+  2. `run_training`: Chạy `python -m src.train`, huấn luyện các mô hình Tabular (`ridge`, `random_forest`, `xgboost`, `lightgbm`) và Deep Learning (`lstm`), chọn mô hình tốt nhất theo Val MAE, đăng ký vào `AirQualityForecaster` với alias `@candidate`, so găng trên tập test với `@production` hiện tại và tự động chuyển bản cũ sang `@previous` nếu bản mới tốt hơn.
+  3. `verify_prediction`: Chạy `python -m src.predict` kiểm chứng model `@production`.
 
 ---
 
 ## ⚙️ Các thông số cấu hình chính (`src/config.py`)
 
-* **`CITIES`**: Danh sách tọa độ các thành phố thu thập dữ liệu (mặc định: `da_nang`).
-* **`LAGS`**: `[1, 3, 6, 12, 24, 48, 72]` (các bước trễ quan sát quá khứ).
-* **`ROLLING_WINDOWS`**: `[6, 12, 24, 72]` (cửa sổ trượt tính trung bình/độ biến động).
-* **`HORIZON`**: `24` (tầm dự báo trước 24 giờ).
+* **`CITIES`**: Tọa độ các thành phố thu thập dữ liệu (mặc định: `da_nang`).
+* **`TARGETS`**: `["pm2_5", "pm10", "carbon_monoxide", "nitrogen_dioxide", "sulphur_dioxide", "ozone"]`.
+* **`LAGS`**: `[1, 3, 6, 12, 24, 48, 72]`.
+* **`ROLLING_WINDOWS`**: `[6, 12, 24, 72]`.
+* **`HORIZON`**: `24` (dự báo trước 24 giờ).
+* **`TABULAR_MODELS`**: `["ridge", "random_forest", "xgboost", "lightgbm"]`.
+* **`DL_MODELS`**: `["lstm", "rnn"]` (hiện đang khởi tạo `lstm` trong `build_dl_models`).
+* **`TRACKING_URI`**: Đọc từ biến môi trường `MLFLOW_TRACKING_URI` (mặc định `http://127.0.0.1:5000`).
