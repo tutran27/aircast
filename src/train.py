@@ -17,6 +17,7 @@ import mlflow
 import mlflow.pytorch
 import mlflow.sklearn
 from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
 
 from src.config import settings
 from src.evaluate import evaluate
@@ -249,26 +250,28 @@ def register_and_promote(client, best, tab_df, dl_df):
 
     try:
         prod_info = client.get_model_version_by_alias("AirQualityForecaster", "production")
-        prod_model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
-        prod_type = prod_info.tags.get("model_type", "tabular")
-        prod_name = prod_info.tags.get("model_name", "unknown")
-
-        if prod_type == "dl" and dl_df is not None:
-            prod_raw = prod_model.predict(dl_df["X_test"])
-            prod_pred = np.maximum(dl_df["y_scaler"].inverse_transform(prod_raw), 0)
-            prod_metrics = evaluate(dl_df["y_test_raw"], prod_pred)
-        else:
-            prod_pred = np.maximum(prod_model.predict(tab_df["X_test"]), 0)
-            prod_metrics = evaluate(tab_df["Y_test"], prod_pred)
-
-        prod_test_mae = float(prod_metrics["mae"].mean())
-        if prod_test_mae > cand_test_mae:
-            client.set_registered_model_alias(name="AirQualityForecaster", alias="production", version=registered.version)
-            client.set_registered_model_alias(name="AirQualityForecaster", alias="previous", version=prod_info.version)
-        else:
-            print(f"--> Candidate ({best['name']}) (Test MAE: {cand_test_mae:.3f}) kém hơn Prod hiện tại ({prod_name}) (Test MAE: {prod_test_mae:.3f}). Giữ nguyên @production cũ.")
-    except Exception:
+    except MlflowException:
         client.set_registered_model_alias(name="AirQualityForecaster", alias="production", version=registered.version)
+        return
+
+    prod_model = mlflow.pyfunc.load_model("models:/AirQualityForecaster@production")
+    prod_type = prod_info.tags.get("model_type", "tabular")
+    prod_name = prod_info.tags.get("model_name", "unknown")
+
+    if prod_type == "dl" and dl_df is not None:
+        prod_raw = prod_model.predict(dl_df["X_test"])
+        prod_pred = np.maximum(dl_df["y_scaler"].inverse_transform(prod_raw), 0)
+        prod_metrics = evaluate(dl_df["y_test_raw"], prod_pred)
+    else:
+        prod_pred = np.maximum(prod_model.predict(tab_df["X_test"]), 0)
+        prod_metrics = evaluate(tab_df["Y_test"], prod_pred)
+
+    prod_test_mae = float(prod_metrics["mae"].mean())
+    if prod_test_mae > cand_test_mae:
+        client.set_registered_model_alias(name="AirQualityForecaster", alias="production", version=registered.version)
+        client.set_registered_model_alias(name="AirQualityForecaster", alias="previous", version=prod_info.version)
+    else:
+        print(f"--> Candidate ({best['name']}) (Test MAE: {cand_test_mae:.3f}) kém hơn Prod hiện tại ({prod_name}) (Test MAE: {prod_test_mae:.3f}). Giữ nguyên @production cũ.")
 
 
 def save_artifacts(best):

@@ -85,8 +85,7 @@ def split_xy(df):
 
 if __name__ == "__main__":
 
-    train_path = "data/air_quality.csv"
-    df = pd.read_csv(train_path, parse_dates=["time"]).sort_values(["city", "time"])
+    df = pd.read_csv(settings.DATA_PATH, parse_dates=["time"]).sort_values(["city", "time"])
     print("================== BEFORE =================")
     print(df.shape)
     print(df.iloc[65:85, :])

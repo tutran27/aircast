@@ -1,8 +1,9 @@
-import __main__
+import argparse
 import pandas as pd
 import requests
 
 from src.config import settings
+from src.storage import save_df
 
 WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -45,15 +46,15 @@ def fetch_all(start_date, end_date):
     return pd.concat(frames, ignore_index=True)
 
 
-if __name__=="__main__":
-    df = fetch_all("2026-01-01","2026-11-27")
-    print(f"=============== HEAD ==============")
-    print(df.head(20))
-    print("================ INFO ============")
-    print(df.info())
-    print("================ DESCRIBE ==============")
-    print(df.describe())
-    print("================ NULL ==============")
-    print(df.isnull().sum())    
-    print("================ SHAPE ==============")
-    print(df.shape)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch weather & air quality data.")
+    parser.add_argument("start_date", help="Start date (YYYY-MM-DD)")
+    parser.add_argument("end_date", help="End date (YYYY-MM-DD)")
+    args = parser.parse_args()
+
+    df = fetch_all(args.start_date, args.end_date)
+    if df.empty:
+        raise ValueError(f"No data fetched for {args.start_date} -> {args.end_date}")
+
+    total_rows = save_df(df)
+    print(f"[INFO] Saved {len(df)} rows ({args.start_date} -> {args.end_date}). Total: {total_rows}")

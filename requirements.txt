@@ -2,7 +2,7 @@ requests
 pandas
 numpy
 scikit-learn
+xgboost
+lightgbm
 joblib
 mlflow
-lightgbm
-xgboost

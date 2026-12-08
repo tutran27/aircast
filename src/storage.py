@@ -15,7 +15,7 @@ def save_df(df):
     df.to_csv(settings.DATA_PATH, index=False)
     return len(df)
  
-def load_df(path: str = settings.DATA_PATH):
+def load_df(path: Path | str = settings.DATA_PATH):
     print(f"[INFO] Loading data from {path}")
     df = pd.read_csv(path, parse_dates=['time'])
     df = df.sort_values(["time", "city"])
